@@ -1,6 +1,7 @@
 package export
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -101,8 +102,9 @@ type chapterExtract struct {
 type Exporter struct {
 	ExportDir string
 
-	mu           sync.Mutex
-	accuChapters [][]chapterExtract
+	mu            sync.Mutex
+	accuChapters  [][]chapterExtract
+	seriesWritten map[string]bool
 }
 
 // NewExporter creates an exporter.
@@ -117,9 +119,11 @@ func NewExporter(exportDir string) *Exporter {
 //
 // onState is called with the new state (converting, then exported or
 // conversion_error).
-func (e *Exporter) Export(input *Input, skipSeries bool, onState func(state int)) error {
+//
+// It returns the path of the exported .aax file on success.
+func (e *Exporter) Export(ctx context.Context, input *Input, skipSeries bool, onState func(state int), onProgress func(int)) (string, error) {
 	if input == nil {
-		return fmt.Errorf("export: nil input")
+		return "", fmt.Errorf("export: nil input")
 	}
 
 	e.mu.Lock()
@@ -135,7 +139,7 @@ func (e *Exporter) Export(input *Input, skipSeries bool, onState func(state int)
 		if onState != nil {
 			onState(int(db.StateConversionError))
 		}
-		return fmt.Errorf("export: the decrypted file is missing: %w", err)
+		return "", fmt.Errorf("export: the decrypted file is missing: %w", err)
 	}
 
 	destFile := util.AsUncIfLong(filepath.Join(e.ExportDir, input.DownloadFileName+".aax"))
@@ -146,15 +150,20 @@ func (e *Exporter) Export(input *Input, skipSeries bool, onState func(state int)
 		if onState != nil {
 			onState(int(db.StateConversionError))
 		}
-		return fmt.Errorf("export: cannot create the export directory: %w", err)
+		return "", fmt.Errorf("export: cannot create the export directory: %w", err)
 	}
 
-	ok := copyFile(sourceFile, destFile, func(pm int) {})
-	if !ok {
+	// Determine the source size for per-mille progress.
+	info, _ := os.Stat(sourceFile)
+	var total int64
+	if info != nil {
+		total = info.Size()
+	}
+	if err := copyFile(ctx, sourceFile, destFile, total, onProgress); err != nil {
 		if onState != nil {
 			onState(int(db.StateConversionError))
 		}
-		return fmt.Errorf("export: cannot copy %s to %s", sourceFile, destFile)
+		return "", fmt.Errorf("export: cannot copy %s to %s: %w", sourceFile, destFile, err)
 	}
 
 	// 2. Write the chapter metadata.
@@ -163,7 +172,7 @@ func (e *Exporter) Export(input *Input, skipSeries bool, onState func(state int)
 			if onState != nil {
 				onState(int(db.StateConversionError))
 			}
-			return err
+			return "", err
 		}
 	}
 
@@ -172,7 +181,7 @@ func (e *Exporter) Export(input *Input, skipSeries bool, onState func(state int)
 		if onState != nil {
 			onState(int(db.StateConversionError))
 		}
-		return err
+		return "", err
 	}
 
 	// 4. Write the series sidecars, unless this is a later part.
@@ -181,14 +190,14 @@ func (e *Exporter) Export(input *Input, skipSeries bool, onState func(state int)
 			if onState != nil {
 				onState(int(db.StateConversionError))
 			}
-			return err
+			return "", err
 		}
 	}
 
 	if onState != nil {
 		onState(int(db.StateExported))
 	}
-	return nil
+	return destFile, nil
 }
 
 // ResetAccuChapters clears the accumulator for a new book.
@@ -196,6 +205,7 @@ func (e *Exporter) ResetAccuChapters() {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.accuChapters = nil
+	e.seriesWritten = nil
 }
 
 // exportChapters writes content_metadata_<ASIN>.json.
@@ -208,7 +218,7 @@ func (e *Exporter) exportChapters(input *Input) error {
 	// De-duplicate the leading chapter if it repeats a brand intro.
 	var chapters []chapterJSON
 	for i, ch := range flattened {
-		if i == 0 && len(e.accuChapters) >= 2 && skipChapter(ch, e.accuChapters) {
+		if i == 0 && len(e.accuChapters) >= 1 && skipChapter(ch, e.accuChapters) {
 			continue
 		}
 		chapters = append(chapters, chapterJSON{
@@ -219,13 +229,12 @@ func (e *Exporter) exportChapters(input *Input) error {
 		})
 	}
 
-	// Update the accumulator.
-	accuPart := make([][]chapterExtract, 1)
-	accuPart[0] = make([]chapterExtract, 0, len(flattened))
+	// Update the accumulator with this part's chapters.
+	partChapters := make([]chapterExtract, 0, len(flattened))
 	for _, ch := range flattened {
-		accuPart[0] = append(accuPart[0], chapterExtract{Title: ch.Title, Length: ch.LengthMs})
+		partChapters = append(partChapters, chapterExtract{Title: ch.Title, Length: ch.LengthMs})
 	}
-	e.updateAccuChapters(accuPart)
+	e.accuChapters = append(e.accuChapters, partChapters)
 
 	container := metadataContainer{
 		ContentMetadata: contentMetadata{
@@ -297,8 +306,14 @@ func (e *Exporter) exportProduct(input *Input) error {
 
 // exportSeries writes series_titles_<SERIES_ASIN>.json for every series.
 func (e *Exporter) exportSeries(input *Input) error {
+	if e.seriesWritten == nil {
+		e.seriesWritten = make(map[string]bool)
+	}
 	for _, s := range input.Series {
 		if s.SeriesAsin == "" {
+			continue
+		}
+		if e.seriesWritten[s.SeriesAsin] {
 			continue
 		}
 
@@ -361,6 +376,7 @@ func (e *Exporter) exportSeries(input *Input) error {
 		if err := os.WriteFile(outpath, data, 0o644); err != nil {
 			return fmt.Errorf("export: cannot write %s: %w", outpath, err)
 		}
+		e.seriesWritten[s.SeriesAsin] = true
 	}
 	return nil
 }
@@ -368,10 +384,10 @@ func (e *Exporter) exportSeries(input *Input) error {
 // skipChapter reports whether a leading chapter should be dropped because
 // it repeats a brand intro that already appeared in a previous part.
 func skipChapter(ch chapterInput, accu [][]chapterExtract) bool {
-	if len(accu) < 2 {
+	if len(accu) < 1 {
 		return false
 	}
-	for i := 0; i < len(accu)-1; i++ {
+	for i := 0; i < len(accu); i++ {
 		for _, ce := range accu[i] {
 			if ce.Title == ch.Title && abs(ce.Length-ch.LengthMs) < 1500 && ch.LengthMs < 25000 {
 				return true
@@ -416,40 +432,52 @@ type chapterInput struct {
 	StartOffsetMs int
 }
 
-// copyFile copies a file with cancellation support.
-func copyFile(src, dst string, onProgress func(int)) bool {
+// copyFile copies a file, reporting progress in per-mille (0..1000) when
+// total is known, and honouring ctx for cancellation.
+func copyFile(ctx context.Context, src, dst string, total int64, onProgress func(int)) error {
 	in, err := os.Open(src)
 	if err != nil {
-		return false
+		return err
 	}
 	defer in.Close()
 
 	out, err := os.Create(dst)
 	if err != nil {
-		return false
+		return err
 	}
 	defer out.Close()
 
-	buf := make([]byte, 10*1024*1024) // 10 MB blocks
+	buf := make([]byte, 1024*1024) // 1 MB blocks
+	var written int64
 	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		n, rerr := in.Read(buf)
 		if n > 0 {
 			if _, werr := out.Write(buf[:n]); werr != nil {
-				return false
+				return werr
 			}
-			if onProgress != nil {
-				onProgress(n)
+			written += int64(n)
+			if onProgress != nil && total > 0 {
+				pm := int(written * 1000 / total)
+				if pm > 1000 {
+					pm = 1000
+				}
+				onProgress(pm)
 			}
 		}
 		if rerr == io.EOF {
 			break
 		}
 		if rerr != nil {
-			return false
+			return rerr
 		}
 	}
-
-	return true
+	if onProgress != nil && total > 0 {
+		onProgress(1000)
+	}
+	return nil
 }
 
 // baseName returns the file name without its directory.

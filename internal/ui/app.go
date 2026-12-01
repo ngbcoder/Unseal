@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
+	"runtime"
 
 	"github.com/golang-gui/goui/gui"
 	"github.com/golang-gui/goui/layout"
@@ -67,7 +69,11 @@ func newAppState() *appState {
 	var store *config.Store
 	var cfg *config.UserSettings
 	if layoutPaths, err := paths.Resolve(); err == nil {
-		exeDir, _ := os.Executable()
+		exePath, _ := os.Executable()
+		exeDir := ""
+		if exePath != "" {
+			exeDir = filepath.Dir(exePath)
+		}
 		store = config.NewStore(layoutPaths.Settings, exeDir)
 		if loaded, err := store.LoadUser(); err == nil && loaded != nil {
 			cfg = loaded
@@ -124,6 +130,9 @@ func Run() error {
 			)
 	})
 	if err != nil {
+		if runtime.GOOS == "linux" && os.Getenv("DISPLAY") == "" {
+			err = fmt.Errorf("%w (X11 DISPLAY is not set; on Wayland ensure XWayland is running and DISPLAY is exported)", err)
+		}
 		log.Printf("unseal: %v", err)
 	}
 	return err

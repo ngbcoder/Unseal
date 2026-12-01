@@ -2,6 +2,7 @@ package util
 
 import (
 	"path/filepath"
+	"runtime"
 	"strings"
 	"unicode/utf16"
 )
@@ -52,6 +53,13 @@ func AsUnc(path string) string {
 func AsUncIfLong(path string) string {
 	if path == "" {
 		return path
+	}
+	if runtime.GOOS != "windows" {
+		abs, err := filepath.Abs(path)
+		if err != nil {
+			return path
+		}
+		return abs
 	}
 	if IsUnc(path) {
 		return path

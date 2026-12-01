@@ -27,6 +27,7 @@ func openCommand(name, url string) error {
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("util: cannot open %s: %w", url, err)
 	}
-	// The helper detaches; do not wait for it.
+	// The helper detaches; reap it asynchronously to avoid zombie processes.
+	go func() { _ = cmd.Wait() }()
 	return nil
 }

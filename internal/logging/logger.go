@@ -225,7 +225,8 @@ func (l *Logger) ensureWriter() {
 		return
 	}
 
-	today := time.Now().Truncate(24 * time.Hour)
+	now := time.Now()
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 	if !sameDay(today, l.fileDate) {
 		l.nextWriter(true)
 		return
@@ -268,7 +269,8 @@ func (l *Logger) openWriter(newDay bool) {
 	}
 
 	if newDay {
-		l.fileDate = time.Now().Truncate(24 * time.Hour)
+		now := time.Now()
+		l.fileDate = time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 		l.fileCount = 0
 	}
 

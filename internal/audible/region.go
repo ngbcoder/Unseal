@@ -20,6 +20,13 @@ func RegionFromLocale(locale string) (types.Region, bool) {
 	if tag == "" {
 		return "", false
 	}
+	// Strip POSIX codeset and modifier suffixes (e.g. "en_US.UTF-8@euro").
+	if i := strings.IndexAny(tag, ".@"); i >= 0 {
+		tag = tag[:i]
+	}
+	if tag == "" || tag == "c" || tag == "posix" {
+		return "", false
+	}
 	tag = strings.ReplaceAll(tag, "_", "-")
 
 	parts := strings.Split(tag, "-")

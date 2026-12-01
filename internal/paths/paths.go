@@ -19,6 +19,7 @@ package paths
 import (
 	"fmt"
 	"os"
+	"os/user"
 	"path/filepath"
 )
 
@@ -136,7 +137,13 @@ func UserName() string {
 	if name := os.Getenv("USERNAME"); name != "" {
 		return name
 	}
-	return os.Getenv("USER")
+	if name := os.Getenv("USER"); name != "" {
+		return name
+	}
+	if u, err := user.Current(); err == nil && u.Username != "" {
+		return u.Username
+	}
+	return ""
 }
 
 // UserHome returns the profile directory of the current user.

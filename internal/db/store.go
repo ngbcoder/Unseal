@@ -299,6 +299,23 @@ func (s *Store) UpdateDownloadFileName(accountID string, region types.Region, as
 	})
 }
 
+// UpdateExportedPath stores the path of the exported .aax file.
+//
+// A negative index addresses the whole book.
+func (s *Store) UpdateExportedPath(accountID string, region types.Region, asin string, index int, path string) error {
+	return s.updateBook(accountID, region, asin, func(b *BookDoc) {
+		if index < 0 {
+			if b.WholeConversion != nil {
+				b.WholeConversion.ExportedPath = path
+			}
+			return
+		}
+		if index < len(b.Components) && b.Components[index].Conversion != nil {
+			b.Components[index].Conversion.ExportedPath = path
+		}
+	})
+}
+
 // SetDeleted marks a book as removed from the account's library, or
 // unmarks it when it comes back.
 func (s *Store) SetDeleted(accountID string, region types.Region, asin string, deleted bool) error {

@@ -33,6 +33,10 @@ func TestRegionFromLocale(t *testing.T) {
 		{"pt", types.RegionBR},
 		{"en", types.RegionUK},
 		{"en_GB", types.RegionUK},
+		{"en_US.UTF-8", types.RegionUS},
+		{"en_GB.UTF-8", types.RegionUK},
+		{"fr_CA.UTF-8", types.RegionCA},
+		{"de_DE.utf8@euro", types.RegionDE},
 		{"EN-us", types.RegionUS},
 		{"  en-US  ", types.RegionUS},
 	}
@@ -52,7 +56,7 @@ func TestRegionFromLocale(t *testing.T) {
 func TestRegionFromLocaleRejectsTheUnknown(t *testing.T) {
 	// China has no Audible marketplace, and Chinese maps to no language
 	// either, so nothing can be derived.
-	for _, locale := range []string{"", "   ", "xx", "xx-YY", "zz", "zh-Hans-CN"} {
+	for _, locale := range []string{"", "   ", "C", "C.UTF-8", "POSIX", "xx", "xx-YY", "zz", "zh-Hans-CN"} {
 		if r, ok := audible.RegionFromLocale(locale); ok {
 			t.Errorf("RegionFromLocale(%q) = %q, want nothing", locale, r)
 		}

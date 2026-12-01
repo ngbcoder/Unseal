@@ -33,7 +33,7 @@ uploaded to open servers, torrents or any mass-distribution channel.
 |-------|-----------|-----|
 | Language | Go 1.26.4 | Matches the rest of the workspace; single static binary |
 | **Constraint** | **`CGO_ENABLED=0` everywhere** | No cgo toolchain needed to build, cross-compilation is trivial, no gcc on the build machine |
-| **Target** | **Windows x64** | The only supported platform for now, matching the original. Other platforms are not built, tested or shipped. |
+| **Target** | **Windows x64, Linux (amd64), macOS (amd64/arm64)** | Primary target remains Windows x64. Linux and macOS builds are now produced, but are not yet fully tested or shipped. |
 | UI | `github.com/golang-gui/goui` v0.4.0 | Native desktop GUI toolkit. No cgo — the native APIs are loaded at runtime through purego. MIT licensed. |
 | Storage | `go.etcd.io/bbolt` v1.5.0 | Pure Go embedded KV store; document-per-book; no ORM, no SQL, no migrations |
 | HTTP | stdlib `net/http` | Explicit cookie jar, auto-redirect disabled |
@@ -140,7 +140,7 @@ departure is recorded here so it is a decision rather than an accident.
 | 3 | WinForms user interface | GOUI — native desktop widgets | Gio and Fyne both need cgo for their windowing and GL backends. GOUI loads the native APIs at runtime through purego, so it stays cgo-free. GOUI also ships the widget set this app actually needs — a data table with custom cells, a split view, tabs and tree views — where Gio is immediate-mode and has no data grid, so the library grid would have to be hand-rolled. |
 | 4 | `AAXClean` NuGet package decrypts in-process | ffmpeg `aax` demuxer behind a `Decryptor` interface | Go has no AAXClean equivalent. The interface keeps a pure-Go backend possible later. |
 | 5 | Configuration encrypted with a hardware-derived key | Same scheme, plus passphrase-based export and import | The original's key is machine-bound, so a profile cannot move between machines. |
-| 6 | Windows only | Windows only for now | Same scope as the original. The hardware identity layer sits behind an interface so other platforms can be added later without touching the domain code, but they are not built, tested or shipped yet. |
+| 6 | Windows only | Windows primary, Linux and macOS builds available | The hardware identity layer sits behind an interface so other platforms can be added later without touching the domain code. Linux and macOS builds now compile; full support is in progress. |
 | 7 | Inno Setup installer and a `Setup.json` updater manifest | GoReleaser-style release workflow and the same manifest | Keeps the update channel identical to the original's. |
 | 8 | `EConversionState` ordinal order is semantically meaningful | Preserved exactly | The state machine depends on it. This is behaviour, not structure. |
 | 9 | The wizard and the main window are separate top-level windows | One window, the wizard replaces the main content | Rebuilding a changing list of windows on every frame made the windows fight each other: the directory picker opened the registration window, the window lost its place in the taskbar, and the wizard did not advance. One window removes the whole class of problem. |
@@ -306,29 +306,29 @@ and the legal stance.
 
 ## M4 — Decrypt and export
 
-- [ ] `internal/decrypt` — `Decryptor` interface: input, output, key, IV, progress, cancellation
+- [x] `internal/decrypt` — `Decryptor` interface: input, output, key, IV, progress, cancellation
 - [x] `internal/decrypt/ffmpeg` — locate ffmpeg: `UNSEAL_FFMPEG` env → `PATH` → bundled directory
 - [x] `internal/decrypt/ffmpeg` — invoke with `-audible_key <hex>` and `-audible_iv <hex>`
 - [x] `internal/decrypt/ffmpeg` — `-i in.aaxc -c copy out.m4b`
-- [ ] `internal/decrypt/ffmpeg` — parse progress from the -progress pipe
+- [x] `internal/decrypt/ffmpeg` — parse progress from the -progress pipe
 - [x] `internal/decrypt/ffmpeg` — propagate cancellation as a process kill
 - [x] `internal/decrypt/ffmpeg` — surface a clear error when ffmpeg is missing
 - [x] `internal/decrypt` — report the audio channel count after conversion
-- [ ] `internal/decrypt` — append the `_Mono` / `_Stereo` suffix and persist it
-- [ ] `internal/export` — copy `.m4b` to `<exportDir>\<name>.aax`
-- [ ] `internal/export` — record the exported `.aax` path on the conversion, so the handoff can find it
-- [ ] `internal/export` — cancellable copy with per-mille progress
-- [ ] `internal/export` — serialise the copy so concurrent parts cannot collide
-- [ ] `internal/export` — write `content_metadata_<ASIN>.json` — chapter tree, runtimes, brand intro/outro
-- [ ] `internal/export` — write `<ASIN>.json` — compact product record
-- [ ] `internal/export` — write `series_titles_<SERIES_ASIN>.json` — ordered book list
-- [ ] `internal/export` — series ordering preference: `Sort` → `BookNumber`/`SubNumber` → `Sequence`
-- [ ] `internal/export` — write the series sidecar only once for a multi-part book
-- [ ] `internal/export` — drop a leading chapter that repeats the brand intro across parts
-- [ ] `internal/export` — chapter de-dup rule: same title, length within 1500 ms, shorter than 25 s
-- [ ] `internal/export` — filename derivation: prune the title, truncate to 20 characters
-- [ ] `internal/export` — filename derivation: `_<ASIN>_LC` plus optional `_<bitrate>_<samplerate>`
-- [ ] `internal/export` — tests: sidecar JSON shape, chapter skip rule, filename derivation, series ordering
+- [x] `internal/decrypt` — append the `_Mono` / `_Stereo` suffix and persist it
+- [x] `internal/export` — copy `.m4b` to `<exportDir>\<name>.aax`
+- [x] `internal/export` — record the exported `.aax` path on the conversion, so the handoff can find it
+- [x] `internal/export` — cancellable copy with per-mille progress
+- [x] `internal/export` — serialise the copy so concurrent parts cannot collide
+- [x] `internal/export` — write `content_metadata_<ASIN>.json` — chapter tree, runtimes, brand intro/outro
+- [x] `internal/export` — write `<ASIN>.json` — compact product record
+- [x] `internal/export` — write `series_titles_<SERIES_ASIN>.json` — ordered book list
+- [x] `internal/export` — series ordering preference: `Sort` → `BookNumber`/`SubNumber` → `Sequence`
+- [x] `internal/export` — write the series sidecar only once for a multi-part book
+- [x] `internal/export` — drop a leading chapter that repeats the brand intro across parts
+- [x] `internal/export` — chapter de-dup rule: same title, length within 1500 ms, shorter than 25 s
+- [x] `internal/export` — filename derivation: prune the title, truncate to 20 characters
+- [x] `internal/export` — filename derivation: `_<ASIN>_LC` plus optional `_<bitrate>_<samplerate>`
+- [x] `internal/export` — tests: sidecar JSON shape, chapter skip rule, filename derivation, series ordering
 
 ---
 
@@ -493,15 +493,16 @@ The receiver is the separately developed `github.com/ngbcoder/AAXAudioConverter`
 
 ## Known gaps
 
-- [ ] **ffmpeg is an external runtime dependency.** The C# original had none
-      (AAXClean was in-process). Unseal needs a bootstrap downloader so that
-      ffmpeg is never a manual prerequisite.
+- [x] **ffmpeg bootstrap downloader.** `internal/decrypt.Ensure` fetches a
+      static Windows build into the app data directory on first run when
+      ffmpeg is not on PATH or in the bundled directory.
 - [ ] **Credentials are bound to the machine.** The configuration key derives
       from machine identifiers, so a profile encrypted on one machine cannot
       be decrypted on another. The export/import command in M6 addresses this.
-- [ ] **Only Windows is supported.** The code avoids OS-specific calls outside
-      `internal/hw` and `internal/ui`, so other platforms can be added later,
-      but they are not built, tested or shipped yet.
+- [~] **Linux and macOS support.** The domain code now builds for linux/amd64,
+      darwin/amd64 and darwin/arm64 in addition to windows/amd64. The UI and
+      hardware-identity layers still need platform work (Linux arm64 is blocked
+      by an upstream GOUI issue).
 - [ ] **GOUI v0.4.0 is young.** It was published on 2026-10-26 and its API is
       still moving, so the interface layer will need occasional adjustment.
 - [ ] **Audible's protocol can change server-side without notice.** The Go

@@ -3,7 +3,12 @@ package main
 import (
 	"fmt"
 	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 
+	"github.com/ngbcoder/Unseal/internal/decrypt"
+	"github.com/ngbcoder/Unseal/internal/paths"
 	"github.com/ngbcoder/Unseal/internal/ui"
 	"github.com/ngbcoder/Unseal/internal/version"
 )
@@ -58,14 +63,52 @@ func notYetImplemented(name string) error {
 // doctor checks the environment and reports what it finds.
 func doctor() error {
 	fmt.Printf("Unseal %s\n", version.Current().Version)
-	fmt.Printf("  go      %s\n", version.Current().GoVersion)
+	fmt.Printf("  go       %s\n", version.Current().GoVersion)
 	fmt.Printf("  platform %s\n", version.Current().Platform)
 	fmt.Println()
 	fmt.Println("Dependencies:")
-	fmt.Println("  ffmpeg: (not checked yet)")
+
+	ff := decrypt.NewFFmpeg()
+	if exePath, err := os.Executable(); err == nil && exePath != "" {
+		ff.BundledDir = filepath.Dir(exePath)
+	}
+	checkBinary := func(name, resolved string) {
+		if p, err := exec.LookPath(resolved); err == nil {
+			fmt.Printf("  %-8s %s\n", name+":", p)
+		} else {
+			fmt.Printf("  %-8s not found (%v)\n", name+":", err)
+		}
+	}
+	checkBinary("ffmpeg", ff.Resolve())
+	checkBinary("ffprobe", ff.ResolveFFprobe())
+
+	if runtime.GOOS == "linux" {
+		fmt.Println()
+		fmt.Println("Display:")
+		if d := os.Getenv("DISPLAY"); d != "" {
+			fmt.Printf("  DISPLAY         %s\n", d)
+		} else {
+			fmt.Println("  DISPLAY         (unset — GUI requires X11/XWayland)")
+		}
+		if w := os.Getenv("WAYLAND_DISPLAY"); w != "" {
+			fmt.Printf("  WAYLAND_DISPLAY %s\n", w)
+		}
+	}
+
 	fmt.Println()
 	fmt.Println("Directories:")
-	fmt.Println("  (not resolved yet)")
+	layout, err := paths.Resolve()
+	if err != nil {
+		fmt.Printf("  error: %v\n", err)
+		return nil
+	}
+	fmt.Printf("  root     %s\n", layout.Root)
+	fmt.Printf("  data     %s\n", layout.Data)
+	fmt.Printf("  images   %s\n", layout.Images)
+	fmt.Printf("  config   %s\n", layout.Config)
+	fmt.Printf("  settings %s\n", layout.Settings)
+	fmt.Printf("  log      %s\n", layout.Log)
+	fmt.Printf("  temp     %s\n", layout.Temp)
 	return nil
 }
 

@@ -18,6 +18,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -38,11 +39,14 @@ type Decryptor interface {
 // FFmpeg is a Decryptor that shells out to ffmpeg.
 type FFmpeg struct {
 	// Path is the location of the ffmpeg executable. When empty, ffmpeg is
-	// looked up on PATH.
+	// looked up on PATH, then in BundledDir.
 	Path string
 	// FFprobePath is the location of ffprobe. When empty, ffprobe is
-	// looked up on PATH.
+	// looked up on PATH, then in BundledDir.
 	FFprobePath string
+	// BundledDir is a directory that may contain ffmpeg.exe and ffprobe.exe,
+	// such as the one populated by Ensure. It is consulted after PATH.
+	BundledDir string
 }
 
 // NewFFmpeg creates a Decryptor that uses ffmpeg.
@@ -59,6 +63,12 @@ func (f *FFmpeg) Resolve() string {
 	if p, err := exec.LookPath("ffmpeg"); err == nil {
 		return p
 	}
+	if f.BundledDir != "" {
+		candidate := filepath.Join(f.BundledDir, ffmpegBinaryName())
+		if _, err := os.Stat(candidate); err == nil {
+			return candidate
+		}
+	}
 	return "ffmpeg"
 }
 
@@ -72,6 +82,12 @@ func (f *FFmpeg) ResolveFFprobe() string {
 	}
 	if p, err := exec.LookPath("ffprobe"); err == nil {
 		return p
+	}
+	if f.BundledDir != "" {
+		candidate := filepath.Join(f.BundledDir, ffprobeBinaryName())
+		if _, err := os.Stat(candidate); err == nil {
+			return candidate
+		}
 	}
 	return "ffprobe"
 }
