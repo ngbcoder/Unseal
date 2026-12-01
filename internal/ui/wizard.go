@@ -5,12 +5,14 @@ import (
 	"fmt"
 
 	"github.com/golang-gui/goui/gui"
+	"github.com/golang-gui/goui/layout"
 	"github.com/golang-gui/goui/theme/modern"
 	"github.com/golang-gui/goui/ui"
 	"github.com/golang-gui/goui/widgets"
 	wui "github.com/golang-gui/goui/widgets/ui"
 
 	"github.com/ngbcoder/Unseal/internal/audible"
+	"github.com/ngbcoder/Unseal/internal/config"
 	"github.com/ngbcoder/Unseal/internal/types"
 )
 
@@ -41,6 +43,8 @@ type onboardingState struct {
 	login audible.Login
 	// detected says whether the region was detected from the system.
 	detected bool
+	// settings stores the user's download/export choices from the wizard.
+	settings *config.UserSettings
 }
 
 // dropDownItem is one entry of the region dropdown.
@@ -50,7 +54,7 @@ type dropDownItem = widgets.DropDownItem
 //
 // The region is detected from the system and preselected, so the common case
 // needs no interaction.
-func newOnboardingState() *onboardingState {
+func newOnboardingState(cfg *config.UserSettings) *onboardingState {
 	items := make([]widgets.DropDownItem, 0, len(types.AllRegions))
 	for _, r := range types.AllRegions {
 		items = append(items, widgets.DropDownItem{Text: string(r)})
@@ -63,6 +67,7 @@ func newOnboardingState() *onboardingState {
 		redirectURL: ui.MakeState(""),
 		status:      ui.MakeState(""),
 		busy:        ui.MakeState(false),
+		settings:    cfg,
 	}
 	s.detectRegion(nil)
 	return s
@@ -178,17 +183,40 @@ func wizardView(o *onboardingState, app ui.App, onSuccess func(*audible.Profile)
 		o.step = total - 1
 	}
 
+	cardView := surface(
+		ui.VBox(
+			ui.HBox(
+				ui.Label("Step "+itoa(o.step+1)+" of "+itoa(total)+" · "+steps[o.step]).Style(modern.MutedText),
+				ui.HBox().MainWeight(1),
+				ui.Button("Skip").Style(modern.Flat).OnClick(func() {
+					o.completed = true
+					app.RequestUpdate()
+				}),
+			).CrossAlign(layout.CrossCenter),
+			wui.ProgressBar(float32(o.step+1)/float32(total)).Shape(wui.ProgressLinear).Thickness(4),
+			ui.VBox(
+				ui.Label("Welcome to Unseal").Style("app-title"),
+				ui.Label("Set up Unseal in a few steps. You can change all of this later.").
+					Style(modern.MutedText).WrapMode(gui.WrapWordChar),
+			).Spacing(4).CrossAlign(layout.CrossStretch),
+			o.wizardStep(app, onSuccess),
+			ui.HBox(
+				o.wizardBackButton(app),
+				ui.HBox().MainWeight(1),
+				o.wizardNextButton(app, total),
+			).Spacing(10).CrossAlign(layout.CrossCenter),
+		).Spacing(14).Padding(24).CrossAlign(layout.CrossStretch),
+	).Style(modern.Card).MaxWidth(640)
+
 	return ui.VBox(
-		ui.Label("Welcome to Unseal").Style("app-title"),
-		ui.Label("Step "+itoa(o.step+1)+" of "+itoa(total)+": "+steps[o.step]).Style("section-title"),
-		ui.Label("Set up Unseal in a few steps. You can change all of this later.").Style("muted").WrapMode(gui.WrapWordChar),
-		wui.ProgressBar(float32(o.step+1)/float32(total)),
-		card(o.wizardStep(app, onSuccess)).MainWeight(1),
+		ui.VBox().MainWeight(1),
 		ui.HBox(
-			o.wizardBackButton(app),
-			o.wizardNextButton(app, total),
-		).Spacing(8),
-	).Spacing(10).Padding(20)
+			ui.HBox().MainWeight(1),
+			cardView,
+			ui.HBox().MainWeight(1),
+		).CrossAlign(layout.CrossCenter),
+		ui.VBox().MainWeight(1),
+	).Padding(24).CrossAlign(layout.CrossStretch)
 }
 
 // wizardStep returns the content for the current step.
@@ -201,7 +229,7 @@ func (o *onboardingState) wizardStep(app ui.App, onSuccess func(*audible.Profile
 	case 2:
 		return o.exportStep(app)
 	default:
-		return ui.Label("Setup complete.").Style("muted")
+		return ui.Label("Setup complete.").Style(modern.MutedText)
 	}
 }
 
@@ -209,21 +237,21 @@ func (o *onboardingState) wizardStep(app ui.App, onSuccess func(*audible.Profile
 func (o *onboardingState) registrationStep(app ui.App, onSuccess func(*audible.Profile)) ui.View {
 	return ui.VBox(
 		ui.Label("Register an Audible device").Style("section-title"),
-		ui.Label("Unseal signs you in through your browser and registers itself as an Audible device. Your password never reaches the application.").Style("muted").WrapMode(gui.WrapWordChar),
+		ui.Label("Unseal signs you in through your browser and registers itself as an Audible device. Your password never reaches the application.").Style(modern.MutedText).WrapMode(gui.WrapWordChar),
 
 		ui.HBox(
-			ui.Label("Region").Style("section-title").MinWidth(96),
+			ui.Label("Region").Style("item-title").MinWidth(96),
 			wui.DropDown(o.regions).Selected(o.regionIndex).OnSelected(func(i int) {
 				o.regionIndex = i
 				o.signInURL.Set("")
 				app.RequestUpdate()
 			}),
-		).Spacing(8),
+		).Spacing(8).CrossAlign(layout.CrossCenter),
 
 		ui.HBox(
-			ui.Label("Sign-in URL").Style("section-title").MinWidth(96),
+			ui.Label("Sign-in URL").Style("item-title").MinWidth(96),
 			ui.TextInput().BindText(&o.signInURL).ReadOnly(true).Placeholder("not created yet").MainWeight(1),
-		).Spacing(8),
+		).Spacing(8).CrossAlign(layout.CrossCenter),
 
 		ui.HBox(
 			ui.Button("Create URL").OnClick(func() {
@@ -260,68 +288,123 @@ func (o *onboardingState) registrationStep(app ui.App, onSuccess func(*audible.P
 		).Spacing(8),
 
 		ui.HBox(
-			ui.Label("Redirect URL").Style("section-title").MinWidth(96),
+			ui.Label("Redirect URL").Style("item-title").MinWidth(96),
 			ui.TextInput().BindText(&o.redirectURL).Placeholder("paste the final URL from the browser").MainWeight(1),
-		).Spacing(8),
+		).Spacing(8).CrossAlign(layout.CrossCenter),
 
-		ui.Label(o.status.Get()).Style("muted").WrapMode(gui.WrapWordChar),
+		ui.Label(o.status.Get()).Style(modern.MutedText).WrapMode(gui.WrapWordChar),
 
 		ui.HBox(
 			ui.Label("").MainWeight(1),
-			ui.Button("Register").Style(modern.Primary).OnClick(func() {
-				o.register(app, onSuccess)
-			}),
+			ui.Button().
+				Content(ui.Label("Register").Style(modern.PrimaryContent)).
+				Style(modern.Primary).
+				Enabled(!o.busy.Get()).
+				OnClick(func() {
+					o.register(app, onSuccess)
+				}),
 		).Spacing(8),
-	).Spacing(8).Padding(16)
+	).Spacing(10).CrossAlign(layout.CrossStretch)
 }
 
 // directoryStep is the download directory step.
 func (o *onboardingState) directoryStep(app ui.App) ui.View {
+	dir := "(not set)"
+	if o.settings != nil && o.settings.Download.DownloadDirectory() != "" {
+		dir = o.settings.Download.DownloadDirectory()
+	}
+
 	return ui.VBox(
 		ui.Label("Choose where downloaded files are written").Style("section-title"),
-		ui.Label("The decrypted .m4b files and the encrypted .aaxc payloads are written here.").Style("muted").WrapMode(gui.WrapWordChar),
-		ui.Button("Choose download directory…").OnClick(func() {
-			app.FileDialog().OpenDirectory(ui.DialogOptions{Title: "Choose download directory"}, func(accesses []ui.FileAccess, err error) {
-				if err != nil || len(accesses) == 0 {
-					return
-				}
-				path, err := accesses[0].LocalPath()
-				if err != nil {
-					return
-				}
-				// TODO: store the download directory in the settings.
-				_ = path
-				app.RequestUpdate()
-			})
-		}),
-		ui.Label("Directory: (not set)").Style("muted"),
-	).Spacing(8).Padding(16)
+		ui.Label("The decrypted .m4b files and the encrypted .aaxc payloads are written here.").
+			Style(modern.MutedText).WrapMode(gui.WrapWordChar),
+		ui.HBox(
+			ui.Button("Choose download directory…").OnClick(func() {
+				app.FileDialog().OpenDirectory(ui.DialogOptions{Title: "Choose download directory"}, func(accesses []ui.FileAccess, err error) {
+					if err != nil || len(accesses) == 0 {
+						return
+					}
+					path, err := accesses[0].LocalPath()
+					accesses[0].Close()
+					if err != nil || path == "" {
+						return
+					}
+					if o.settings != nil {
+						o.settings.Download.SetDownloadDirectory(path)
+					}
+					app.RequestUpdate()
+				})
+			}),
+		),
+		surface(
+			ui.HBox(
+				ui.Label("Directory: "+dir).Style(modern.MutedText).WrapMode(gui.WrapWordChar).MainWeight(1),
+			).Padding(10),
+		).Style("file-row"),
+	).Spacing(10).CrossAlign(layout.CrossStretch)
 }
 
 // exportStep is the export format step.
 func (o *onboardingState) exportStep(app ui.App) ui.View {
+	var current *bool
+	if o.settings != nil {
+		current = o.settings.Export.ExportToAax()
+	}
+
+	aaxBtn := ui.Button("Yes, export to .aax").OnClick(func() {
+		if o.settings != nil {
+			v := true
+			o.settings.Export.SetExportToAax(&v)
+		}
+		app.RequestUpdate()
+	})
+	if current != nil && *current {
+		aaxBtn = ui.Button().
+			Content(ui.Label("✓ Yes, export to .aax").Style(modern.PrimaryContent)).
+			Style(modern.Primary).
+			OnClick(func() {
+				if o.settings != nil {
+					v := true
+					o.settings.Export.SetExportToAax(&v)
+				}
+				app.RequestUpdate()
+			})
+	}
+
+	m4bBtn := ui.Button("No, keep .m4b only").OnClick(func() {
+		if o.settings != nil {
+			v := false
+			o.settings.Export.SetExportToAax(&v)
+		}
+		app.RequestUpdate()
+	})
+	if current != nil && !*current {
+		m4bBtn = ui.Button().
+			Content(ui.Label("✓ No, keep .m4b only").Style(modern.PrimaryContent)).
+			Style(modern.Primary).
+			OnClick(func() {
+				if o.settings != nil {
+					v := false
+					o.settings.Export.SetExportToAax(&v)
+				}
+				app.RequestUpdate()
+			})
+	}
+
 	return ui.VBox(
 		ui.Label("Choose an export format").Style("section-title"),
-		ui.Label("Exporting writes an .aax file plus sidecar JSON, which AAX Audio Converter turns into .mp3 or .m4a.").Style("muted").WrapMode(gui.WrapWordChar),
+		ui.Label("Exporting writes an .aax file plus sidecar JSON, which AAX Audio Converter turns into .mp3 or .m4a.").
+			Style(modern.MutedText).WrapMode(gui.WrapWordChar),
 		ui.HBox(
-			ui.Button("Yes, export to .aax").Style(modern.Primary).OnClick(func() {
-				// TODO: set exportToAax to true.
-				app.RequestUpdate()
-			}),
-			ui.Button("No, keep .m4b only").OnClick(func() {
-				// TODO: set exportToAax to false.
-				app.RequestUpdate()
-			}),
-		).Spacing(8),
-	).Spacing(8).Padding(16)
+			aaxBtn,
+			m4bBtn,
+		).Spacing(10),
+	).Spacing(10).CrossAlign(layout.CrossStretch)
 }
 
-// wizardBackButton returns the Back button, or a spacer when on the first step.
+// wizardBackButton returns the Back button, disabled on the first step.
 func (o *onboardingState) wizardBackButton(app ui.App) ui.View {
-	if o.step == 0 {
-		return ui.Label("").MainWeight(1)
-	}
-	return ui.Button("Back").OnClick(func() {
+	return ui.Button("Back").Enabled(o.step > 0).OnClick(func() {
 		if o.step > 0 {
 			o.step--
 			app.RequestUpdate()
@@ -335,14 +418,17 @@ func (o *onboardingState) wizardNextButton(app ui.App, total int) ui.View {
 	if o.step == total-1 {
 		label = "Finish"
 	}
-	return ui.Button(label).Style(modern.Primary).OnClick(func() {
-		if o.step < total-1 {
-			o.step++
-		} else {
-			o.completed = true
-		}
-		app.RequestUpdate()
-	})
+	return ui.Button().
+		Content(ui.Label(label).Style(modern.PrimaryContent)).
+		Style(modern.Primary).
+		OnClick(func() {
+			if o.step < total-1 {
+				o.step++
+			} else {
+				o.completed = true
+			}
+			app.RequestUpdate()
+		})
 }
 
 // itoa converts an int to a string without importing strconv.
